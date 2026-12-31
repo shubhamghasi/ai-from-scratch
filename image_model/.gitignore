@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+downloads/
+datasets/
+models/
+.DS_Store

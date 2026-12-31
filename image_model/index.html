@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Image model from scratch</title>
+<style>
+:root { color-scheme: light; --page:#f6f6f5; --card:#fff; --ink:#191919; --soft:#666; --line:#e4e4e2; --blue:#257de0; --button:#1b64be; --good:#006c10; --bad:#b52a2b; }
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; --page:#101010; --card:#191919; --ink:#efefef; --soft:#9c9c9c; --line:#333; --blue:#338ced; --button:#1b64be; --good:#3fc454; --bad:#f07a7b; }
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--page); color:var(--ink); font:16px/1.5 system-ui, sans-serif; }
+main { max-width:1080px; margin:auto; padding:24px 16px 64px; }
+h1 { font-size:24px; margin:0; } h2 { font-size:19px; margin:32px 0 8px; } h3 { font-size:15px; margin:0; }
+p { margin:4px 0 12px; } .soft { color:var(--soft); font-size:14px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; min-width:0; }
+.row { display:flex; gap:12px; align-items:end; flex-wrap:wrap; }
+.two { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px; }
+@media (max-width:760px) { .two { grid-template-columns:1fr; } }
+label { font-size:14px; color:var(--soft); display:block; }
+input, select, button { font:inherit; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:8px; padding:8px 12px; }
+input[type=number] { width:90px; }
+button { cursor:pointer; } button:disabled { opacity:.45; cursor:default; }
+button.main { background:var(--button); border-color:var(--button); color:#fff; }
+:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+#status { margin-left:auto; font-size:14px; }
+.plot { position:relative; } svg { display:block; width:100%; height:210px; }
+svg text { fill:var(--soft); font-size:12px; } .grid { stroke:var(--line); } .cross { stroke:var(--soft); }
+.curve { fill:none; stroke:var(--blue); stroke-width:2; stroke-linejoin:round; }
+.now { font-size:24px; font-weight:600; }
+.tip { position:absolute; top:4px; pointer-events:none; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:3px 8px; font-size:13px; white-space:nowrap; }
+#watched { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:12px; }
+#watched img { width:100%; aspect-ratio:1; border-radius:6px; display:block; }
+#watched div { font-size:14px; } .ok { color:var(--good); } .no { color:var(--bad); }
+#drop { border:2px dashed var(--line); border-radius:10px; min-height:220px; display:grid; place-items:center; text-align:center; cursor:pointer; padding:12px; color:var(--soft); }
+#drop.over { border-color:var(--blue); } #drop img { max-width:100%; max-height:280px; border-radius:6px; }
+#seen { display:flex; gap:12px; align-items:center; margin-top:12px; } #seen img { width:128px; height:128px; border-radius:6px; }
+#chat { height:330px; overflow:auto; display:flex; flex-direction:column; gap:10px; margin-bottom:12px; }
+.q { align-self:end; background:var(--button); color:#fff; border-radius:12px; padding:6px 12px; max-width:85%; overflow-wrap:anywhere; }
+.a { border:1px solid var(--line); border-radius:12px; padding:8px 12px; width:min(340px,100%); overflow-wrap:anywhere; }
+.a b { font-size:18px; } .bar { display:grid; grid-template-columns:62px 1fr 48px; gap:8px; align-items:center; font-size:13px; }
+.bar i { display:block; height:8px; background:var(--blue); border-radius:0 4px 4px 0; min-width:1px; } .bar span:last-child { text-align:right; }
+#form { display:flex; gap:8px; } #question { flex:1; min-width:0; }
+#ideas { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; } #ideas button { font-size:13px; padding:4px 10px; }
+table { border-collapse:collapse; font-size:14px; } td,th { text-align:right; padding:2px 16px 2px 0; } details { margin-top:16px; }
+.tiny { image-rendering:pixelated; }
+[hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+<h1>Image model from scratch</h1>
+<p class="soft">It starts with random weights, learns from folders of pictures, then answers questions about a picture.</p>
+
+<h2>1. Train</h2>
+<div class="card row">
+  <div><label for="dataset">Model</label>
+    <select id="dataset"><option value="car_cat_dog">car, cat, dog</option><option value="apple_car_cat">apple, car, cat</option><option value="car_cat_dog_128">car, cat, dog (sharp 128 × 128)</option><option value="animals_128">car, cat + breed, dog, lion (sharp 128 × 128)</option><option value="animals_other_128">same + "something else" (sharp 128 × 128)</option></select></div>
+  <div><label for="epochs">Epochs</label><input id="epochs" type="number" min="1" max="200" value="30"></div>
+  <div><label for="lr">Learning rate</label>
+    <select id="lr"><option value="0.1">0.1 (too big)</option><option value="0.001" selected>0.001 (good)</option><option value="0.00001">0.00001 (too small)</option></select></div>
+  <button class="main" id="start">Start training</button>
+  <button id="stop" disabled>Stop</button>
+  <div id="status" role="status">Loading…</div>
+</div>
+<p class="soft">Each model has its own pictures and its own saved file. A new training replaces only that file.</p>
+<div class="card" id="result" hidden></div>
+
+<div class="two">
+  <div class="card"><h3>Loss: how wrong the guesses are</h3><div class="now" id="lossNow">–</div><div class="plot" id="lossPlot"></div><div class="soft">Lower is better. One point per training step.</div></div>
+  <div class="card"><h3>Accuracy on pictures it does not learn from</h3><div class="now" id="accNow">–</div><div class="plot" id="accPlot"></div><div class="soft">Higher is better. Question asked: "what is this". One point per epoch.</div></div>
+</div>
+<div class="card" id="watchCard" style="margin-top:16px" hidden>
+  <h3>The same questions, asked again after every epoch</h3>
+  <p class="soft" id="watchNote"></p><div id="watched"></div>
+</div>
+<details><summary>Numbers as a table</summary><table><thead><tr><th>Epoch</th><th>Average loss</th><th>What is this?</th><th>All questions</th><th>Breed</th></tr></thead><tbody id="rows"></tbody></table></details>
+
+<h2>2. Ask about a picture</h2>
+<div class="two" style="margin-top:0">
+  <div class="card">
+    <div id="drop" tabindex="0" role="button" aria-label="Choose a picture">Drop a picture here, or click to choose one</div>
+    <input type="file" id="file" accept="image/*" hidden>
+    <div id="seen" hidden><img alt="The picture as the model sees it"><span class="soft"></span></div>
+  </div>
+  <div class="card">
+    <div id="chat" aria-live="polite"><p class="soft">It answers with one word, and it knows only the classes of the model chosen above. Show it anything else and it will still pick one of them. Only the last model can say "something else".</p></div>
+    <form id="form"><input id="question" aria-label="Question" placeholder="Ye kis chij ki image hai?" maxlength="300" autocomplete="off"><button class="main" id="ask">Ask</button></form>
+    <div id="ideas"></div>
+  </div>
+</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const pct = x => (x * 100).toFixed(1) + "%";
+const post = async (url, body) => {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error);
+  return data;
+};
+
+// ---------- line chart with a hover readout ----------
+function svg(tag, attrs, text) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  return e;
+}
+function chart(box, { points, xMax, yMax, xName, format, tick }) {
+  const W = box.clientWidth, H = 210, L = 42, R = 10, T = 10, B = 24;
+  const x = v => L + (W - L - R) * v / Math.max(xMax, 1), y = v => T + (H - T - B) * (1 - Math.min(v, yMax) / yMax);
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": xName + " chart, values are in the table below" });
+  for (const f of [0, .5, 1]) {
+    s.append(svg("line", { class: "grid", x1: L, x2: W - R, y1: y(yMax * f), y2: y(yMax * f) }));
+    s.append(svg("text", { x: L - 6, y: y(yMax * f) + 4, "text-anchor": "end" }, tick(yMax * f)));
+  }
+  s.append(svg("text", { x: L, y: H - 6 }, xName + " 0"), svg("text", { x: W - R, y: H - 6, "text-anchor": "end" }, xMax));
+  if (points.length) {
+    s.append(svg("path", { class: "curve", d: points.map((p, i) => (i ? "L" : "M") + x(p[0]).toFixed(1) + " " + y(p[1]).toFixed(1)).join("") }));
+    const [lx, ly] = points[points.length - 1];
+    s.append(svg("circle", { cx: x(lx), cy: y(ly), r: 4, fill: "var(--blue)", stroke: "var(--card)", "stroke-width": 2 }));
+  }
+  const cross = svg("line", { class: "cross", y1: T, y2: H - B, visibility: "hidden" }), tip = el("div", "", "tip");
+  tip.hidden = true; s.append(cross); box.replaceChildren(s, tip);
+  const hover = px => {
+    if (px == null || !points.length) { cross.setAttribute("visibility", "hidden"); tip.hidden = true; return; }
+    const p = points.reduce((a, b) => Math.abs(x(b[0]) - px) < Math.abs(x(a[0]) - px) ? b : a);
+    cross.setAttribute("x1", x(p[0])); cross.setAttribute("x2", x(p[0])); cross.setAttribute("visibility", "visible");
+    tip.replaceChildren(el("strong", format(p[1])), " " + xName + " " + p[0]); tip.hidden = false;
+    tip.style.left = Math.min(x(p[0]) + 8, W - tip.offsetWidth) + "px";
+  };
+  box.onpointermove = e => hover(box.px = e.clientX - box.getBoundingClientRect().left);
+  box.onpointerleave = () => hover(box.px = null);
+  hover(box.px);
+}
+
+// ---------- training ----------
+let last = "", latest = null, follow = null;
+const dataset = () => $("dataset").value;
+const label = name => [...$("dataset").options].find(o => o.value === name).textContent;
+function draw(s) {
+  latest = s;
+  const training = s.status === "training", total = s.start ? s.start.epochs : +$("epochs").value;
+  const per = s.start ? s.start.steps_per_epoch : 1, epoch = s.epochs.length ? s.epochs[s.epochs.length - 1] : null;
+  $("start").disabled = !!s.training; $("stop").disabled = !s.training;
+  $("status").textContent = s.training && !training ? `Now training: ${label(s.training)}` : training ? (epoch ? `Training: epoch ${Math.min(epoch.epoch + 1, total)} of ${total}` : "Loading pictures…")
+    : s.status === "error" ? s.error : s.status === "done" ? "Training finished" : s.model_ready ? "A trained model is ready" : "Not trained yet";
+
+  // Average nearby steps so the line shows the trend, not the jitter.
+  const smooth = s.loss.map((_, i) => { const w = s.loss.slice(Math.max(0, i - 9), i + 1); return w.reduce((a, b) => a + b) / w.length; });
+  const every = Math.ceil(smooth.length / 400) || 1;
+  const lossPoints = smooth.map((v, i) => [i + 1, v]).filter((p, i) => i % every === 0 || i === smooth.length - 1);
+  $("lossNow").textContent = smooth.length ? smooth[smooth.length - 1].toFixed(3) : "–";
+  chart($("lossPlot"), { points: lossPoints, xMax: total * per, yMax: Math.max(1, Math.ceil(Math.max(0, ...lossPoints.map(p => p[1])))), xName: "step", format: v => v.toFixed(3), tick: v => v.toFixed(1) });
+  $("accNow").textContent = epoch ? pct(epoch.accuracy) : "–";
+  chart($("accPlot"), { points: s.epochs.map(e => [e.epoch, e.accuracy]), xMax: total, yMax: 1, xName: "epoch", format: pct, tick: v => v * 100 + "%" });
+
+  $("rows").replaceChildren(...s.epochs.map(e => {
+    const l = s.loss.slice((e.epoch - 1) * per, e.epoch * per), tr = el("tr");
+    tr.append(el("td", e.epoch), el("td", e.epoch ? (l.reduce((a, b) => a + b, 0) / l.length).toFixed(3) : "–"), el("td", pct(e.accuracy)), el("td", pct(e.all_questions)), el("td", e.breeds == null ? "–" : pct(e.breeds)));
+    return tr;
+  }));
+
+  $("watchCard").hidden = !epoch;
+  if (epoch) {
+    $("watchNote").textContent = epoch.epoch ? `After epoch ${epoch.epoch}.` : "Before training: weights are random, so these are blind guesses.";
+    $("watched").replaceChildren(...s.start.watched.map((w, i) => {
+      const g = epoch.guesses[i], ok = g.guess === w.label, box = el("div"), img = el("img");
+      img.onload = () => img.classList.toggle("tiny", img.naturalWidth <= 32);
+      img.src = w.image; img.alt = w.label;
+      img.title = (w.question || "what is this") + "? Right answer: " + w.label;
+      box.append(img, el("div", (ok ? "✓ " : "✗ ") + g.guess + " " + Math.round(g.sure * 100) + "%", ok ? "ok" : "no"));
+      if (!ok) box.append(el("div", "it is " + w.label, "soft"));
+      return box;
+    }));
+  }
+  const r = s.result; $("result").hidden = !r;
+  if (r) $("result").textContent = r.best_epoch == null ? "Stopped before the first epoch finished. The saved model was not changed."
+    : `Final exam on ${r.test_pictures.toLocaleString()} new pictures: ${pct(r.test_image)} right on "what is this" (${Object.entries(r.test_each).map(([c, a]) => c + " " + pct(a)).join(", ")}),${r.test_breeds == null ? "" : ` ${pct(r.test_breeds)} right on the cat breed (blind guessing among 12 breeds: 8%),`} ${pct(r.test_unseen)} right on questions worded in ways it never trained on. Saved the version from epoch ${r.best_epoch}.`;
+}
+async function poll() {
+  try {
+    const asked = dataset(), text = await (await fetch("/state?dataset=" + asked)).text();
+    if (text !== last && asked === dataset()) {
+      last = text; const s = JSON.parse(text);
+      // When a new training starts, show it.
+      if (s.training !== follow) { follow = s.training; if (follow && follow !== asked) { $("dataset").value = follow; last = ""; } }
+      if (last) draw(s);
+    }
+  } catch { last = ""; $("status").textContent = "The server is not running. Start it with: python app.py"; }
+  setTimeout(poll, 500);
+}
+$("start").onclick = () => { $("start").disabled = true; post("/start", { dataset: dataset(), epochs: +$("epochs").value, lr: +$("lr").value }).catch(e => { $("start").disabled = false; $("status").textContent = e.message; }); };
+$("stop").onclick = () => { $("stop").disabled = true; post("/stop", {}); };
+$("dataset").onchange = () => { last = ""; };
+addEventListener("resize", () => latest && draw(latest));
+poll();
+
+// ---------- asking ----------
+let picture = null;
+function load(file) {
+  if (!file) return;
+  const img = new Image(), url = URL.createObjectURL(file);
+  img.onload = () => {
+    // Shrink big phone photos here so the upload is small.
+    const k = Math.min(1, 640 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+    c.width = Math.max(1, img.naturalWidth * k); c.height = Math.max(1, img.naturalHeight * k);
+    const pen = c.getContext("2d"); pen.fillStyle = "#fff"; pen.fillRect(0, 0, c.width, c.height); pen.drawImage(img, 0, 0, c.width, c.height);
+    picture = c.toDataURL("image/png"); URL.revokeObjectURL(url);
+    const shown = el("img"); shown.src = picture; shown.alt = "Your picture";
+    $("drop").replaceChildren(shown); $("seen").hidden = true; $("question").focus();
+  };
+  img.onerror = () => { picture = null; $("seen").hidden = true; $("drop").textContent = "This file could not be opened as a picture. Try a JPG or PNG."; };
+  img.src = url;
+}
+$("drop").onclick = () => $("file").click();
+$("drop").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } };
+$("file").onchange = e => { load(e.target.files[0]); e.target.value = ""; };
+$("drop").ondragover = e => { e.preventDefault(); $("drop").classList.add("over"); };
+$("drop").ondragleave = () => $("drop").classList.remove("over");
+$("drop").ondrop = e => { e.preventDefault(); $("drop").classList.remove("over"); load(e.dataTransfer.files[0]); };
+
+const say = node => { $("chat").append(node); $("chat").scrollTop = $("chat").scrollHeight; };
+async function askModel(question) {
+  if (!question.trim()) return;
+  say(el("div", question, "q"));
+  const box = el("div", null, "a");
+  if (!picture) { box.textContent = "Choose a picture first."; return say(box); }
+  $("ask").disabled = true;
+  try {
+    const r = await post("/ask", { image: picture, question, dataset: dataset() });
+    $("seen").hidden = false; const small = $("seen").querySelector("img");
+    small.onload = () => { small.classList.toggle("tiny", small.naturalWidth <= 32); $("seen").querySelector("span").textContent = `This is all the model sees: ${small.naturalWidth} × ${small.naturalWidth} pixels.`; };
+    small.src = r.seen;
+    if (r.answer) {
+      box.append(el("b", r.answer));
+      for (const [name, p] of r.probs.slice(0, 3)) {
+        const bar = el("div", null, "bar"), track = el("span"), fill = el("i");
+        fill.style.width = p * 100 + "%"; track.append(fill); bar.append(el("span", name), track, el("span", pct(p))); box.append(bar);
+      }
+    } else box.append(el("div", "I do not know any word in this question."));
+    if (r.answer && r.unknown.length) box.append(el("div", "Words I never learned, so I ignored them: " + r.unknown.join(", ") + ". The answer may not fit your question.", "soft"));
+  } catch (e) { box.textContent = e.message; }
+  $("ask").disabled = false; say(box);
+}
+$("form").onsubmit = e => { e.preventDefault(); askModel($("question").value); $("question").value = ""; };
+for (const q of ["Ye kis chij ki image hai?", "Kya ye car hai?", "Ye kis type ki chij hai?", "Kya ise kha sakte hain?", "Does it have wheels?", "Kya ye janwar hai?", "Ye kis breed ki billi hai?"]) {
+  const b = el("button", q); b.type = "button"; b.onclick = () => askModel(q); $("ideas").append(b);
+}
+</script>
+</body>
+</html>

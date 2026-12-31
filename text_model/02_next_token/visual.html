@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="hi-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agla Letter Visualiser</title>
+<meta name="claude:search" content="An interactive explainer of a character-level bigram language model trained on Alice in Wonderland, written in Hinglish. You type text and see it become token ids, explore a 28 by 28 heatmap of next-letter probabilities, watch text being generated one letter at a time, see the loss for each letter, and watch a small neural network learn the same table live in the browser. It looks like a precision instrument: aluminium grey, black and one orange accent.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday learning: calm, exact, one thing at a time
+   IDEA a lab instrument that reads out what the model is doing
+   PICTURE the 28x28 table itself as a heatmap, then the same table learned live
+   COLOUR aluminium ground, black ink, orange pointer for probability
+   TYPE Geist 500 for heads, Geist for text, Geist Mono for numbers and letters
+   LAYOUT bands in learning order; picture left, readout right; stacks below 760px */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--panel:light-dark(#f7f7f8,#1d1f22);--ink:light-dark(#111214,#e9eaec);--mute:light-dark(#555960,#9da1a8);--line:light-dark(#c8cace,#34373c);--acc:#ff4f00;--accsoft:light-dark(#ffe1d3,#4a2010)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+.band+.band{border-top:1px solid var(--line)}
+h1{font-weight:500;font-size:clamp(32px,5vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+h2{font-weight:500;font-size:clamp(24px,3vw,30px);line-height:1.1;letter-spacing:-.015em;margin:0 0 8px;text-wrap:balance}
+p{margin:0 0 12px;max-width:68ch}
+.lede{font-size:17px;color:var(--mute)}
+.file{font:14px/1.4 "Geist Mono",monospace;color:var(--mute)}
+.file b{color:var(--ink);font-weight:500}
+.mono,code{font-family:"Geist Mono",monospace}
+code{font-size:.92em;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+nav a{color:var(--ink);text-decoration:none;border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:8px 14px;font-size:14px}
+nav a:hover{border-color:var(--ink)}
+.grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start;margin-top:20px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+canvas.heat{display:block;width:100%;aspect-ratio:1;color:var(--ink);cursor:crosshair;touch-action:none}
+.readout{font:15px/1.4 "Geist Mono",monospace;min-height:2.8em;margin-top:10px}
+.readout b{color:var(--acc);font-weight:500}
+input[type=text]{width:100%;font:16px "Geist Mono",monospace;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+input:focus-visible,button:focus-visible,a:focus-visible,canvas:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button{font:500 15px Geist,sans-serif;min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+button:hover{opacity:.88}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.chip{display:grid;justify-items:center;min-width:38px;padding:6px 4px;border:1px solid var(--line);border-radius:6px;background:var(--panel);font-family:"Geist Mono",monospace}
+.chip b{font-weight:500;font-size:18px}
+.chip i{font-style:normal;font-size:13px;color:var(--acc)}
+.bars{display:grid;gap:6px}
+.bar{display:grid;grid-template-columns:2.2em minmax(0,1fr) 4.2em;gap:10px;align-items:center;font:14px "Geist Mono",monospace}
+.bar .t{height:18px;background:var(--bg);border-radius:3px;position:relative;overflow:hidden}
+.bar .f{position:absolute;inset:0 auto 0 0;background:var(--acc);opacity:.35;border-radius:3px}
+.bar.on .f{opacity:1}
+.bar .k{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--ink)}
+.bar .v{text-align:right;white-space:nowrap}
+.bar .l{text-align:center;font-weight:500}
+.gen{font:20px/1.7 "Geist Mono",monospace;word-break:break-all;min-height:5.2em;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.gen mark{background:var(--acc);color:#fff;border-radius:3px;padding:0 2px}
+.cols{display:flex;gap:4px;align-items:flex-end;overflow-x:auto;padding-bottom:6px}
+.col{flex:none;width:46px;display:grid;justify-items:center;gap:3px;font:13px "Geist Mono",monospace}
+.col .stk{height:150px;width:30px;display:flex;align-items:flex-end;background:var(--panel);border-radius:4px}
+.col .stk div{width:100%;background:var(--ink);border-radius:4px}
+.col.bad .stk div{background:var(--acc)}
+.col .pr{font-weight:500;font-size:15px}
+.col .pp{color:var(--mute)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:12px;margin:16px 0}
+.stat{border-top:2px solid var(--ink);padding-top:6px}
+.stat.hot{border-color:var(--acc)}
+.stat .n{font:500 clamp(26px,3.4vw,34px)/1.1 "Geist Mono",monospace;white-space:nowrap}
+.stat .c{font-size:14px;color:var(--mute)}
+.fig{position:relative;height:280px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px Geist,sans-serif;fill:var(--mute);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+label.sl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:15px}
+input[type=range]{accent-color:var(--acc);width:180px;height:44px}
+.note{font-size:14px;color:var(--mute)}
+.idea{border-left:3px solid var(--acc);padding:4px 0 4px 14px;margin:14px 0}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap">
+  <h1>Model agla letter kaise guess karta hai</h1>
+  <p class="lede">Aapka stage 2 code, ek-ek kadam, aankhon ke saamne. Saare numbers usi kitaab (<i>Alice in Wonderland</i>) se hain jis par aapka Python model seekhta hai. Har hisse par likha hai ki woh kaunsi file ka kaam hai.</p>
+  <nav aria-label="Hisse">
+   <a href="#tokens">1. Text se numbers</a><a href="#table">2. Ginti ki table</a><a href="#generate">3. Text banana</a><a href="#loss">4. Loss</a><a href="#train">5. Neural network seekhta hai</a>
+  </nav>
+ </div>
+</header>
+
+<section class="band" id="tokens">
+ <div class="wrap">
+  <h2>1. Har letter ek number ban jaata hai</h2>
+  <p class="file">File: <b>text.py</b> → <b>encode()</b></p>
+  <p>Computer sirf numbers samajhta hai. Hamari vocabulary mein 28 letters hain, aur har ek ka apna number hai. Neeche kuch bhi type karke dekhiye. Capital letters chhote ho jaate hain, aur jo symbol vocabulary mein nahi hai woh hat jaata hai.</p>
+  <input type="text" id="tokIn" value="Alice was beginning to get very tired!" aria-label="Text jise numbers mein badalna hai">
+  <div class="chips" id="tokOut"></div>
+  <p class="note" style="margin-top:12px">␣ ka matlab space hai. Poori kitaab isi tarah 136,393 numbers ki ek lambi list ban jaati hai.</p>
+ </div>
+</section>
+
+<section class="band" id="table">
+ <div class="wrap">
+  <h2>2. Poora model ek table hai: kis letter ke baad kya aata hai</h2>
+  <p class="file">File: <b>count_model.py</b> → <b>count_bigrams()</b> aur <b>to_probabilities()</b></p>
+  <p>Har <b>row</b> pichhla letter hai, aur har <b>column</b> agla letter. Jitna gehra naarangi rang, utna zyada chance. Kisi cell par mouse le jaiye, ya kisi row par click/tap karke us letter ki poori prediction dekhiye.</p>
+  <div class="grid">
+   <div class="panel">
+    <canvas class="heat" id="heatA" tabindex="0" aria-label="28 by 28 next-letter probability heatmap"></canvas>
+    <div class="readout" id="readA"></div>
+   </div>
+   <div>
+    <div class="panel">
+     <p style="margin-bottom:10px"><b id="selLbl"></b> ke baad model kya guess karta hai (top 10):</p>
+     <div class="bars" id="barsA"></div>
+    </div>
+    <div class="idea">Click karke dekhiye: <b>q</b> ke baad lagbhag hamesha <b>u</b>, <b>.</b> ke baad space, <b>h</b> ke baad <b>e</b>. Model ko kisi ne grammar nahi sikhaya. Usne bas ginti ki.</div>
+    <p class="note">Ginti mein har jodi ko 1 extra diya gaya hai (smoothing), taaki koi bhi chance bilkul 0 na ho.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="generate">
+ <div class="wrap">
+  <h2>3. Text banana: table se ek-ek letter chunna</h2>
+  <p class="file">File: <b>count_model.py</b> → <b>sample()</b></p>
+  <p>Aakhri letter dekho, table mein uski row kholo, aur un chances ke hisaab se agla letter <b>randomly</b> chuno. Phir wahi repeat karo. ChatGPT bhi text aise hi banata hai, bas uski "table" bahut badi aur samajhdaar hai.</p>
+  <div class="row">
+   <button id="g1">Ek letter aage</button>
+   <button id="gAuto" class="ghost">Apne aap chalao</button>
+   <button id="gReset" class="ghost">Shuru se</button>
+  </div>
+  <div class="grid">
+   <div class="gen" id="genOut" aria-live="polite"></div>
+   <div class="panel">
+    <p id="genWhy" style="margin-bottom:10px"></p>
+    <div class="bars" id="barsG"></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="loss">
+ <div class="wrap">
+  <h2>4. Loss: sahi letter dekhkar model kitna hairaan hua</h2>
+  <p class="file">File: <b>count_model.py</b> → <b>average_loss()</b></p>
+  <p>Har jodi ke liye dekho ki model ne <b>sahi</b> agle letter ko kitna chance diya tha. Saza = −log(chance). Chance zyada hai to saza kam, aur chance kam hai to saza zyada. Inka average hi loss hai. Kuch bhi type kijiye; <code>qx</code> jaisi ajeeb jodi par lambi naarangi pattee dikhegi.</p>
+  <input type="text" id="lossIn" value="the queen said off with her head. qx" aria-label="Text jiska loss dekhna hai">
+  <div class="stats" id="lossStats"></div>
+  <div class="cols" id="lossCols"></div>
+  <p class="note">Har column: upar pattee = saza, uske neeche saza ka number, chance, aur jodi (pichhla→agla). Naarangi = model bahut hairaan hua (chance 2% se kam).</p>
+ </div>
+</section>
+
+<section class="band" id="train">
+ <div class="wrap">
+  <h2>5. Neural network wahi table khud seekhta hai</h2>
+  <p class="file">File: <b>neural_model.py</b> (gradient nikaalta hai <b>01_autograd/engine.py</b>)</p>
+  <p>Ab ginti nahi. Model shuru mein kuch nahi jaanta: saare numbers 0 hain, to har letter ka chance barabar hai, aur table ekdum saada dikhti hai. Har step mein woh kitaab se 128 random jodiyaan uthata hai, guess karta hai, galti naapta hai, aur numbers thoda sudhaarta hai. <b>Start</b> dabaiye aur dekhiye ki table apne aap kaise ubharti hai.</p>
+  <div class="row">
+   <button id="tStart">Start</button>
+   <button id="tReset" class="ghost">Reset</button>
+   <label class="sl" for="lr">Learning rate <input type="range" id="lr" min="1" max="300" step="1" value="50"><span class="mono" id="lrV">50</span></label>
+  </div>
+  <div class="stats" id="tStats"></div>
+  <div class="grid">
+   <div class="panel">
+    <canvas class="heat" id="heatB" tabindex="0" aria-label="Heatmap of the table the neural network has learned so far"></canvas>
+    <div class="readout" id="readB"></div>
+   </div>
+   <div>
+    <div class="panel">
+     <p style="margin-bottom:4px">Unseen text par loss, har step ke saath</p>
+     <div class="fig"><svg id="curve" role="img" aria-label="Loss curve"></svg></div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+     <p style="margin-bottom:10px"><b id="selLblB"></b> ke baad: naarangi = network ne kya seekha, kaali lakeer = ginti ka jawab</p>
+     <div class="bars" id="barsB"></div>
+    </div>
+   </div>
+  </div>
+  <div class="idea"><b>Sudhaar ka niyam</b> (yahi <code>loss.backward()</code> nikaalta hai): sahi agle letter ka score <b>(1 − chance)</b> jitna upar karo, aur baaki har letter ka score uske <b>chance</b> jitna neeche karo. Learning rate bataata hai ki ek step kitna bada ho. Use 300 karke dekhiye (jhatke lagenge), ya 5 karke (bahut dheere seekhega). Step 1,050 ke baad step apne aap 5 guna chhota ho jaata hai, isliye curve wahan shaant ho jaati hai.</div>
+  <p class="note">Yeh page JavaScript mein wahi hisaab chalata hai jo aapka Python model karta hai, bas tez, taaki aap seekhna live dekh sakein.</p>
+ </div>
+</section>
+
+<script>
+{
+const D = {"vocab":" .abcdefghijklmnopqrstuvwxyz","train":[[0,1,3074,894,837,766,343,682,520,1377,1817,93,209,683,812,517,1276,448,166,437,2287,3970,227,218,1693,5,500,2],[1666,1,0,2,1,0,0,0,0,2,2,0,0,0,1,1,0,0,0,0,0,2,0,0,1,0,0,0],[628,10,1,191,133,384,0,55,146,25,629,7,117,858,164,1452,3,116,0,656,827,1059,75,142,72,4,243,4],[5,0,72,56,0,1,465,0,0,0,98,7,0,100,1,0,177,0,0,55,26,8,187,0,0,0,67,0],[5,3,294,0,13,0,639,0,0,428,25,0,164,56,0,0,304,0,0,101,1,62,98,0,0,0,8,0],[2728,142,77,8,0,56,400,8,30,1,203,1,1,58,1,51,407,0,0,79,78,0,58,17,2,0,39,0],[4792,339,688,15,120,842,428,62,112,30,81,0,10,411,227,844,32,127,0,1649,545,293,1,172,48,90,187,11],[706,29,100,0,0,0,142,106,0,0,144,0,0,30,0,0,299,2,0,73,0,67,89,0,0,0,4,0],[823,73,196,0,1,2,262,1,18,287,75,0,0,58,1,8,184,3,0,191,64,3,34,0,0,0,1,1],[556,52,1041,3,0,1,3335,3,0,0,686,2,0,6,5,4,535,0,0,72,5,211,51,0,0,0,40,0],[379,18,27,14,545,614,170,151,186,0,15,0,93,312,238,1808,163,13,0,189,506,1197,2,89,0,8,0,21],[0,0,6,0,1,0,15,0,0,0,0,0,0,0,0,0,16,0,0,0,0,0,76,0,0,0,0,0],[323,26,9,0,0,0,338,0,0,0,170,1,0,18,0,120,1,0,0,1,19,1,1,0,0,0,9,0],[568,46,272,4,2,297,667,131,1,0,788,0,59,633,8,0,299,12,0,4,46,47,14,10,14,0,403,0],[260,26,285,56,1,0,523,10,0,1,156,0,0,1,12,15,294,55,0,0,22,0,108,0,0,0,63,0],[1449,170,84,3,155,1162,482,14,1010,4,140,3,101,82,0,47,493,2,6,2,133,609,50,16,4,15,81,0],[1191,24,17,33,96,92,43,537,37,43,109,0,183,151,261,973,417,95,12,617,117,391,1417,74,493,7,9,2],[168,21,108,2,0,0,259,0,0,56,118,0,0,155,0,0,155,101,0,73,25,59,60,0,0,0,13,0],[0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,188,0,0,0,0,0],[1230,135,242,3,52,154,1039,9,59,19,308,0,57,42,69,79,318,69,0,78,311,210,67,7,8,0,336,0],[1833,170,581,3,29,1,718,0,1,775,223,0,43,57,23,46,394,75,5,4,162,533,147,0,27,0,7,0],[2761,197,224,0,41,0,672,10,4,3102,433,0,0,263,19,6,922,2,0,135,247,302,174,0,70,0,49,0],[317,17,20,28,163,59,139,4,162,0,71,0,0,303,45,219,7,181,0,452,381,538,0,6,0,0,0,13],[0,4,17,0,0,0,620,0,0,0,56,0,0,0,0,0,52,0,0,0,0,0,1,0,0,0,2,0],[274,52,547,1,0,10,321,5,0,458,334,0,0,30,0,124,240,0,0,21,19,0,0,0,0,0,0,0],[9,4,9,0,11,0,22,0,0,0,22,0,0,0,0,0,0,19,0,0,0,33,0,0,0,0,0,0],[1183,118,7,9,1,4,85,3,0,0,47,0,0,5,1,3,453,53,0,12,36,38,0,1,4,0,1,0],[0,0,3,0,0,0,29,0,0,0,7,0,0,13,0,0,0,0,0,0,0,0,0,0,0,0,2,13]],"val":[[0,0,293,93,82,63,37,61,54,198,157,27,53,67,87,57,155,48,22,56,247,470,36,24,172,1,50,0],[168,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[45,1,0,25,25,61,0,8,14,0,87,5,8,73,19,157,0,15,0,53,73,111,2,26,3,0,14,1],[0,0,8,12,0,0,59,0,0,0,15,0,0,6,0,0,26,0,0,4,3,0,16,0,0,0,9,0],[0,0,19,0,3,0,70,0,0,33,5,0,14,10,0,0,38,0,0,9,0,12,6,0,0,0,0,0],[328,13,3,1,0,6,45,2,1,1,25,0,0,4,0,3,29,0,0,9,11,0,3,2,2,0,6,0],[572,45,87,4,11,94,60,11,10,3,15,0,4,32,26,97,1,15,0,190,84,32,0,24,5,14,26,3],[97,5,8,0,0,0,7,14,0,0,23,0,0,4,0,0,23,0,0,13,0,10,8,0,0,0,0,0],[115,9,21,1,0,0,24,0,0,24,7,0,0,2,0,4,14,0,0,14,3,0,10,0,0,0,0,0],[51,0,119,1,0,0,452,0,0,0,95,0,0,0,0,0,38,0,0,10,0,14,5,0,0,0,4,0],[25,1,5,0,55,86,21,10,24,0,1,0,4,35,43,219,11,4,0,25,72,132,1,6,0,2,0,5],[0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,26,0,0,0,0,0],[26,5,0,0,0,0,26,0,0,0,42,0,0,4,0,18,0,0,0,0,1,0,0,0,0,0,0,0],[58,1,37,0,0,37,71,14,0,0,69,0,0,53,0,0,25,0,0,0,6,1,2,2,1,0,33,0],[42,5,25,5,0,0,58,0,0,0,18,0,0,0,3,0,21,19,0,0,4,0,16,0,0,0,6,0],[162,14,9,1,22,113,74,5,131,0,22,0,8,5,0,4,50,0,0,0,7,68,5,3,1,2,6,0],[97,4,1,6,4,9,4,83,0,2,12,0,25,18,26,86,35,8,0,58,7,31,139,12,47,4,2,0],[19,2,8,1,0,0,28,0,0,5,12,0,0,20,0,0,21,14,0,15,6,8,9,0,0,0,2,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,23,0,0,0,0,0],[148,9,31,1,2,23,111,2,4,1,49,0,2,5,6,8,32,2,0,9,38,36,14,0,1,0,34,0],[200,17,74,0,2,0,71,0,0,78,34,0,4,11,2,9,28,10,1,0,25,75,12,0,3,0,1,0],[290,21,28,0,2,0,97,1,0,392,37,0,0,25,0,6,86,0,0,19,22,37,19,1,7,0,7,0],[26,3,1,2,9,2,25,1,10,0,10,0,0,34,6,27,0,29,0,71,43,51,0,1,0,0,0,1],[0,0,2,0,0,0,78,0,0,0,9,0,0,0,0,0,11,0,0,0,0,0,0,0,0,0,1,0],[27,3,38,0,0,1,26,0,0,51,34,0,0,1,0,17,31,0,0,11,2,0,0,0,0,0,0,0],[4,0,3,0,2,0,2,0,0,0,3,0,0,0,0,0,0,4,0,0,0,5,0,0,0,0,0,0],[110,10,2,5,0,0,12,0,0,0,3,0,0,0,4,0,44,2,0,2,3,4,0,0,0,0,0,0],[0,0,4,0,0,0,2,0,0,0,3,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1]],"nTrain":122753,"nVal":13640};
+const VOC = D.vocab.split(''), V = VOC.length, ID = {};
+VOC.forEach((c, i) => ID[c] = i);
+const lab = c => c === ' ' ? '␣' : c;
+const $ = s => document.querySelector(s);
+const pct = p => p >= 0.1 ? (p * 100).toFixed(0) + '%' : (p * 100).toFixed(1) + '%';
+const LN28 = Math.log(V);
+
+// Same cleaning as text.py
+function clean(t) {
+  t = t.toLowerCase().replace(/[!?;]/g, '.').replace(/\s+/g, ' ');
+  t = [...t].filter(c => c in ID).join('');
+  return t.replace(/ +/g, ' ');
+}
+
+// Counting model, with smoothing 1 (count_model.py)
+const P = D.train.map(r => { const s = r.reduce((a, b) => a + b, 0) + V; return r.map(c => (c + 1) / s); });
+const valTotal = D.val.flat().reduce((a, b) => a + b, 0);
+function valLoss(probs) {
+  let t = 0;
+  for (let a = 0; a < V; a++) for (let b = 0; b < V; b++) if (D.val[a][b]) t += D.val[a][b] * -Math.log(probs[a][b]);
+  return t / valTotal;
+}
+const countLoss = valLoss(P);
+
+// ---------- 1. tokens ----------
+function renderTok() {
+  const t = clean($('#tokIn').value);
+  $('#tokOut').innerHTML = t.length
+    ? [...t].map(c => `<span class="chip"><b>${lab(c)}</b><i>${ID[c]}</i></span>`).join('')
+    : '<span class="note">Kuch type kijiye.</span>';
+}
+$('#tokIn').addEventListener('input', renderTok);
+
+// ---------- bars ----------
+function bars(el, row, opt = {}) {
+  const order = (opt.order || row.map((p, i) => i).sort((a, b) => row[b] - row[a])).slice(0, opt.top || 10);
+  const mx = Math.max(...order.map(i => Math.max(row[i], opt.ref ? opt.ref[i] : 0)), 1e-9);
+  el.innerHTML = order.map(i => {
+    const k = opt.ref ? `<span class="k" style="left:${opt.ref[i] / mx * 100}%"></span>` : '';
+    return `<div class="bar${opt.on === i || opt.on === undefined ? ' on' : ''}"><span class="l">${lab(VOC[i])}</span><span class="t"><span class="f" style="width:${row[i] / mx * 100}%"></span>${k}</span><span class="v">${pct(row[i])}</span></div>`;
+  }).join('');
+}
+
+// ---------- heatmap ----------
+function heat(cv, st) {
+  const draw = () => {
+    const S = cv.clientWidth; if (!S) return;
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(S * dpr); cv.height = Math.round(S * dpr);
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, S, S);
+    const m = 20, cell = (S - m) / V; st.m = m; st.cell = cell;
+    const cs = getComputedStyle(cv), ink = cs.color, acc = cs.getPropertyValue('--acc').trim() || '#ff4f00';
+    const pr = st.probs();
+    c.fillStyle = acc;
+    for (let a = 0; a < V; a++) for (let b = 0; b < V; b++) {
+      c.globalAlpha = Math.min(1, Math.pow(pr[a][b], 0.55));
+      c.fillRect(m + b * cell, m + a * cell, cell - 0.6, cell - 0.6);
+    }
+    c.globalAlpha = 1; c.fillStyle = ink; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = `${Math.max(10, Math.min(13, cell * 0.8))}px "Geist Mono", monospace`;
+    const every = cell < 12 ? 2 : 1;
+    for (let i = 0; i < V; i++) {
+      if (i % every && i !== st.sel) continue;
+      c.fillText(lab(VOC[i]), m / 2, m + i * cell + cell / 2);
+      c.fillText(lab(VOC[i]), m + i * cell + cell / 2, m / 2);
+    }
+    c.strokeStyle = ink; c.lineWidth = 1.5;
+    c.strokeRect(m, m + st.sel * cell, S - m - 0.6, cell);
+    if (st.hov) { c.strokeStyle = acc; c.lineWidth = 2; c.strokeRect(m + st.hov[1] * cell, m + st.hov[0] * cell, cell, cell); }
+  };
+  const at = e => {
+    const r = cv.getBoundingClientRect();
+    const b = Math.floor((e.clientX - r.left - st.m) / st.cell), a = Math.floor((e.clientY - r.top - st.m) / st.cell);
+    return a >= 0 && a < V && b >= 0 && b < V ? [a, b] : null;
+  };
+  cv.addEventListener('pointermove', e => { st.hov = at(e); st.onHover(); draw(); });
+  cv.addEventListener('pointerleave', () => { st.hov = null; st.onHover(); draw(); });
+  cv.addEventListener('click', e => { const h = at(e); if (h) { st.sel = h[0]; st.onSel(); draw(); } });
+  cv.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { st.sel = (st.sel + (e.key === 'ArrowDown' ? 1 : V - 1)) % V; st.onSel(); draw(); e.preventDefault(); }
+  });
+  const ro = new ResizeObserver(draw); ro.observe(cv);
+  st.draw = draw;
+  return st;
+}
+
+// ---------- 2. counting table ----------
+const A = heat($('#heatA'), {
+  sel: ID['t'], hov: null, probs: () => P,
+  onHover() {
+    const h = A.hov, el = $('#readA');
+    if (!h) { el.innerHTML = 'Kisi cell par mouse le jaiye, ya row par click kijiye. Keyboard: ↑ ↓'; return; }
+    el.innerHTML = `'${lab(VOC[h[0]])}' ke baad '${lab(VOC[h[1]])}': <b>${pct(P[h[0]][h[1]])}</b> (kitaab mein ${D.train[h[0]][h[1]].toLocaleString('en-IN')} baar)`;
+  },
+  onSel() { $('#selLbl').textContent = `'${lab(VOC[A.sel])}'`; bars($('#barsA'), P[A.sel]); }
+});
+
+// ---------- 3. generation ----------
+let seed = 7, gen = [ID[' ']], lastRow = null, lastPick = null, timer = null;
+const rnd = () => { seed = seed * 16807 % 2147483647; return (seed - 1) / 2147483646; };
+function pick(row) { let r = rnd(), i = 0; for (; i < V - 1; i++) { r -= row[i]; if (r <= 0) break; } return i; }
+function genRender() {
+  const txt = gen.map(i => VOC[i]).join('');
+  const head = txt.slice(0, -1), tail = txt.slice(-1);
+  $('#genOut').innerHTML = head.replace(/&/g, '&amp;') + `<mark>${tail === ' ' ? '&nbsp;' : tail}</mark>`;
+  if (lastRow === null) {
+    $('#genWhy').innerHTML = `Abhi sirf ek space hai. "Ek letter aage" dabaiye: model space wali row kholega aur usme se ek letter chunega.`;
+    bars($('#barsG'), P[ID[' ']]);
+  } else {
+    $('#genWhy').innerHTML = `Pichhla letter <b>'${lab(VOC[lastRow])}'</b> tha. Uski row ke chances neeche hain. Is baar <b style="color:var(--acc)">'${lab(VOC[lastPick])}'</b> chuna gaya (${pct(P[lastRow][lastPick])} chance).`;
+    const row = P[lastRow], order = row.map((p, i) => i).sort((a, b) => row[b] - row[a]).slice(0, 10);
+    if (!order.includes(lastPick)) order[9] = lastPick;
+    bars($('#barsG'), row, { order, on: lastPick });
+  }
+}
+function genStep() {
+  if (gen.length > 420) gen = gen.slice(-300);
+  lastRow = gen[gen.length - 1]; lastPick = pick(P[lastRow]); gen.push(lastPick); genRender();
+}
+function stopAuto() { clearInterval(timer); timer = null; $('#gAuto').textContent = 'Apne aap chalao'; }
+$('#g1').addEventListener('click', () => { stopAuto(); genStep(); });
+$('#gAuto').addEventListener('click', () => {
+  if (timer) return stopAuto();
+  timer = setInterval(genStep, 160); $('#gAuto').textContent = 'Roko';
+});
+$('#gReset').addEventListener('click', () => { stopAuto(); seed = 7; gen = [ID[' ']]; lastRow = lastPick = null; genRender(); });
+
+// ---------- 4. loss ----------
+function renderLoss() {
+  const t = clean($('#lossIn').value);
+  const pairs = [];
+  for (let i = 0; i + 1 < t.length; i++) pairs.push([ID[t[i]], ID[t[i + 1]]]);
+  if (!pairs.length) { $('#lossCols').innerHTML = ''; $('#lossStats').innerHTML = '<p class="note">Kam se kam do letters type kijiye.</p>'; return; }
+  const nll = pairs.map(([a, b]) => -Math.log(P[a][b]));
+  const avg = nll.reduce((x, y) => x + y, 0) / nll.length, top = 9;
+  $('#lossStats').innerHTML = [
+    ['hot', avg.toFixed(2), 'is text ka loss'],
+    ['', LN28.toFixed(2), 'kuch nahi jaanta (har letter 1/28)'],
+    ['', countLoss.toFixed(2), 'poore unseen text par model ka loss']
+  ].map(([c, n, l]) => `<div class="stat ${c}"><div class="n">${n}</div><div class="c">${l}</div></div>`).join('');
+  $('#lossCols').innerHTML = pairs.map(([a, b], i) => {
+    const p = P[a][b], h = Math.min(1, nll[i] / top) * 100;
+    return `<div class="col${p < 0.02 ? ' bad' : ''}"><div class="stk"><div style="height:${h}%"></div></div><span class="pr">${nll[i].toFixed(1)}</span><span class="pp">${pct(p)}</span><span>${lab(VOC[a])}→${lab(VOC[b])}</span></div>`;
+  }).join('');
+}
+$('#lossIn').addEventListener('input', renderLoss);
+
+// ---------- 5. neural network, trained live ----------
+const cum = new Float64Array(V * V); let N = 0;
+for (let k = 0; k < V * V; k++) { N += D.train[k / V | 0][k % V]; cum[k] = N; }
+function samplePair() { const r = Math.random() * N; let lo = 0, hi = V * V - 1; while (lo < hi) { const md = lo + hi >> 1; if (cum[md] > r) hi = md; else lo = md + 1; } return lo; }
+let Wt = new Float64Array(V * V), NP = null, stepN = 0, running = false, hist = [], lastBatch = LN28;
+const G = new Float64Array(V * V), MAXSTEP = 1500, B = 128;
+function netProbs() {
+  const out = [];
+  for (let a = 0; a < V; a++) {
+    let m = -Infinity; for (let j = 0; j < V; j++) m = Math.max(m, Wt[a * V + j]);
+    const e = []; let s = 0; for (let j = 0; j < V; j++) { e[j] = Math.exp(Wt[a * V + j] - m); s += e[j]; }
+    out.push(e.map(x => x / s));
+  }
+  return out;
+}
+function trainStep() {
+  // Python model ki tarah: aakhri 30% steps mein learning rate 5 guna chhota, taaki model shaant hokar tik jaaye
+  const lr = +$('#lr').value * (stepN < MAXSTEP * 0.7 ? 1 : 0.2); G.fill(0); let L = 0;
+  const pr = netProbs();
+  for (let n = 0; n < B; n++) {
+    const k = samplePair(), a = k / V | 0, b = k % V, row = pr[a];
+    L += -Math.log(row[b]);
+    for (let j = 0; j < V; j++) G[a * V + j] += row[j] / B;   // har letter ka score neeche (uske chance jitna)
+    G[a * V + b] -= 1 / B;                                   // sahi letter ka score upar
+  }
+  for (let i = 0; i < V * V; i++) Wt[i] -= lr * G[i];
+  stepN++; lastBatch = L / B;
+}
+const Bst = heat($('#heatB'), {
+  sel: ID['q'], hov: null, probs: () => NP,
+  onHover() {
+    const h = Bst.hov, el = $('#readB');
+    if (!h) { el.innerHTML = `Step ${stepN}: network ki abhi tak ki table. Row par click kijiye.`; return; }
+    el.innerHTML = `'${lab(VOC[h[0]])}' ke baad '${lab(VOC[h[1]])}': network <b>${pct(NP[h[0]][h[1]])}</b>, ginti ${pct(P[h[0]][h[1]])}`;
+  },
+  onSel() { renderNetBars(); }
+});
+function renderNetBars() {
+  $('#selLblB').textContent = `'${lab(VOC[Bst.sel])}'`;
+  const row = P[Bst.sel], order = row.map((p, i) => i).sort((a, b) => row[b] - row[a]).slice(0, 8);
+  bars($('#barsB'), NP[Bst.sel], { order, ref: P[Bst.sel] });
+}
+function renderCurve() {
+  const s = $('#curve'), W = s.clientWidth, H = s.clientHeight; if (!W) return;
+  const ml = 40, mr = 14, mt = 12, mb = 28, x1 = Math.max(300, Math.ceil(stepN / 300) * 300), y0 = 2.1, y1 = 3.45;
+  const X = v => ml + v / x1 * (W - ml - mr), Y = v => mt + (y1 - Math.max(y0, Math.min(y1, v))) / (y1 - y0) * (H - mt - mb);
+  let g = '';
+  [2.2, 2.6, 3.0, 3.4].forEach(v => g += `<line x1="${ml}" x2="${W - mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${ml - 6}" y="${Y(v) + 4}" text-anchor="end">${v.toFixed(1)}</text>`);
+  [0, x1 / 2, x1].forEach(v => g += `<text x="${X(v)}" y="${H - 8}" text-anchor="${v === 0 ? 'start' : v === x1 ? 'end' : 'middle'}">${v === x1 ? v + ' steps' : v}</text>`);
+  g += `<line x1="${ml}" x2="${W - mr}" y1="${Y(countLoss)}" y2="${Y(countLoss)}" stroke="var(--ink)" stroke-dasharray="4 4"/><text x="${W - mr}" y="${Y(countLoss) + 17}" text-anchor="end">ginti ka loss ${countLoss.toFixed(2)}</text>`;
+  g += `<text x="${W - mr}" y="${Y(LN28) - 6}" text-anchor="end">kuch nahi jaanta ${LN28.toFixed(2)}</text>`;
+  if (hist.length > 1) g += `<path d="${hist.map((h, i) => (i ? 'L' : 'M') + X(h.s).toFixed(1) + ' ' + Y(h.l).toFixed(1)).join('')}" fill="none" stroke="var(--acc)" stroke-width="2.5"/>`;
+  const last = hist[hist.length - 1];
+  g += `<circle cx="${X(last.s)}" cy="${Y(last.l)}" r="4.5" fill="var(--acc)"/>`;
+  s.innerHTML = g;
+}
+const curveRO = new ResizeObserver(renderCurve); curveRO.observe($('#curve'));
+function renderNet() {
+  const vl = hist[hist.length - 1].l;
+  $('#tStats').innerHTML = [
+    ['', stepN.toLocaleString('en-IN'), `step (har step = ${B} jodiyaan)`],
+    ['', lastBatch.toFixed(3), 'is batch ka loss'],
+    ['hot', vl.toFixed(3), 'unseen text par loss'],
+    ['', countLoss.toFixed(3), 'ginti wala model (target)']
+  ].map(([c, n, l]) => `<div class="stat ${c}"><div class="n">${n}</div><div class="c">${l}</div></div>`).join('');
+  Bst.draw(); Bst.onHover(); renderNetBars(); renderCurve();
+}
+function resetNet() {
+  running = false; $('#tStart').textContent = 'Start';
+  Wt = new Float64Array(V * V); stepN = 0; lastBatch = LN28; NP = netProbs(); hist = [{ s: 0, l: valLoss(NP) }];
+  renderNet();
+}
+function frame() {
+  if (!running) return;
+  if (stepN < MAXSTEP) trainStep();
+  NP = netProbs(); hist.push({ s: stepN, l: valLoss(NP) }); renderNet();
+  if (stepN >= MAXSTEP) { running = false; $('#tStart').textContent = 'Poora hua: dobara chalao'; return; }
+  requestAnimationFrame(frame);
+}
+$('#tStart').addEventListener('click', () => {
+  if (running) { running = false; $('#tStart').textContent = 'Aage chalao'; return; }
+  if (stepN >= MAXSTEP) resetNet();
+  running = true; $('#tStart').textContent = 'Roko'; requestAnimationFrame(frame);
+});
+$('#tReset').addEventListener('click', resetNet);
+$('#lr').addEventListener('input', () => $('#lrV').textContent = $('#lr').value);
+
+// ---------- start ----------
+renderTok(); A.onSel(); A.onHover(); genRender(); renderLoss(); resetNet();
+const redraw = () => { A.draw(); Bst.draw(); };
+const themeMO = new MutationObserver(redraw); themeMO.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', redraw);
+document.fonts?.ready.then(redraw);
+}
+</script>
+</body>
+</html>

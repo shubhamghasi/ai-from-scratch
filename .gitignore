@@ -1,0 +1,10 @@
+# Only code goes into git. Pictures and trained models are large, and can be made again.
+.DS_Store
+__pycache__/
+*.pyc
+.venv/
+*.pth
+*.tmp
+.playwright-mcp/
+.vscode/
+.env
